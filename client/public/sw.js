@@ -1,4 +1,4 @@
-const CACHE_NAME = 'caci-church-cache-v2';
+const CACHE_NAME = 'caci-church-cache-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

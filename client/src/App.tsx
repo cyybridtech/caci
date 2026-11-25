@@ -1,25 +1,27 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from 'react';
 import { Header } from './components/Header.tsx';
-import { CheckInDesk } from './components/CheckInDesk.tsx';
-import { MembersDirectory } from './components/MembersDirectory.tsx';
-import { AttendanceAuditView } from './components/AttendanceAuditView.tsx';
-import { ExecutiveDashboard } from './components/ExecutiveDashboard.tsx';
-import { AssimilationPipeline } from './components/AssimilationPipeline.tsx';
-import { DepartmentsView } from './components/DepartmentsView.tsx';
-import { FinancesView } from './components/FinancesView.tsx';
-import { MessagingView } from './components/MessagingView.tsx';
-import { CelebrationsView } from './components/CelebrationsView.tsx';
-import { CampaignsView } from './components/CampaignsView.tsx';
-import { UserManagement } from './components/UserManagement.tsx';
 import { LoginPage } from './components/LoginPage.tsx';
 import { ChangePasswordModal } from './components/ChangePasswordModal.tsx';
-import { MemberProfileModal } from './components/MemberProfileModal.tsx';
-import { MemberFormModal } from './components/MemberFormModal.tsx';
 import { Footer } from './components/Footer.tsx';
-import { MemberAttendanceHistoryModal } from './components/MemberAttendanceHistoryModal.tsx';
 import { useAuth } from './context/AuthContext.tsx';
 import { api } from './services/api.ts';
 import { offlineSync } from './services/offlineSync.ts';
+
+// Lazy-loaded tab views & modals for fast initial load and code splitting
+const CheckInDesk = lazy(() => import('./components/CheckInDesk.tsx').then((m) => ({ default: m.CheckInDesk })));
+const MembersDirectory = lazy(() => import('./components/MembersDirectory.tsx').then((m) => ({ default: m.MembersDirectory })));
+const AttendanceAuditView = lazy(() => import('./components/AttendanceAuditView.tsx').then((m) => ({ default: m.AttendanceAuditView })));
+const ExecutiveDashboard = lazy(() => import('./components/ExecutiveDashboard.tsx').then((m) => ({ default: m.ExecutiveDashboard })));
+const AssimilationPipeline = lazy(() => import('./components/AssimilationPipeline.tsx').then((m) => ({ default: m.AssimilationPipeline })));
+const DepartmentsView = lazy(() => import('./components/DepartmentsView.tsx').then((m) => ({ default: m.DepartmentsView })));
+const FinancesView = lazy(() => import('./components/FinancesView.tsx').then((m) => ({ default: m.FinancesView })));
+const MessagingView = lazy(() => import('./components/MessagingView.tsx').then((m) => ({ default: m.MessagingView })));
+const CelebrationsView = lazy(() => import('./components/CelebrationsView.tsx').then((m) => ({ default: m.CelebrationsView })));
+const CampaignsView = lazy(() => import('./components/CampaignsView.tsx').then((m) => ({ default: m.CampaignsView })));
+const UserManagement = lazy(() => import('./components/UserManagement.tsx').then((m) => ({ default: m.UserManagement })));
+const MemberProfileModal = lazy(() => import('./components/MemberProfileModal.tsx').then((m) => ({ default: m.MemberProfileModal })));
+const MemberFormModal = lazy(() => import('./components/MemberFormModal.tsx').then((m) => ({ default: m.MemberFormModal })));
+const MemberAttendanceHistoryModal = lazy(() => import('./components/MemberAttendanceHistoryModal.tsx').then((m) => ({ default: m.MemberAttendanceHistoryModal })));
 import {
   Member,
   Department,
@@ -217,6 +219,26 @@ export const App: React.FC = () => {
       setActiveSession(effectiveActive);
       setMembers(fetchedMembers);
       setDepartments(fetchedDepts);
+
+      // Persist offline read snapshot when online data loads, or recover from IndexedDB snapshot when offline
+      if (fetchedMembers.length > 0 || fetchedSessions.length > 0) {
+        offlineSync
+          .saveSnapshot({
+            members: fetchedMembers,
+            activeSession: effectiveActive,
+            sessions: fetchedSessions,
+            departments: fetchedDepts
+          })
+          .catch(() => {});
+      } else if (!offlineSync.getOnlineStatus()) {
+        const snapshot = await offlineSync.loadSnapshot();
+        if (snapshot) {
+          if (snapshot.members?.length) setMembers(snapshot.members);
+          if (snapshot.sessions?.length) setSessions(snapshot.sessions);
+          if (snapshot.activeSession) setActiveSession(snapshot.activeSession);
+          if (snapshot.departments?.length) setDepartments(snapshot.departments);
+        }
+      }
 
       if (effectiveActive) {
         if (role === 'CELL_LEADER') {
@@ -699,7 +721,14 @@ export const App: React.FC = () => {
             <p className="text-xs font-semibold">Loading CACI Church Platform...</p>
           </div>
         ) : (
-          <>
+          <Suspense
+            fallback={
+              <div className="flex flex-col items-center justify-center py-20 space-y-3">
+                <div className="w-8 h-8 border-4 border-blue-800 border-t-transparent rounded-full animate-spin"></div>
+                <p className="text-xs text-slate-500 font-medium">Loading view...</p>
+              </div>
+            }
+          >
             {activeTab === 'checkin' && isRoleAuthorizedForTab('checkin', effectiveRole) && (
               <CheckInDesk
                 session={activeSession}
@@ -807,67 +836,69 @@ export const App: React.FC = () => {
             )}
 
             {activeTab === 'users' && isRoleAuthorizedForTab('users', effectiveRole) && <UserManagement />}
-          </>
+          </Suspense>
         )}
       </main>
 
       {/* Application Footer */}
       <Footer />
 
-      {/* Member Attendance History Audit Modal */}
-      <MemberAttendanceHistoryModal
-        member={inspectingHistoryMember}
-        allMembers={members}
-        onSelectAnotherMember={(m) => setInspectingHistoryMember(m)}
-        onClose={() => setInspectingHistoryMember(null)}
-      />
+      <Suspense fallback={null}>
+        {/* Member Attendance History Audit Modal */}
+        <MemberAttendanceHistoryModal
+          member={inspectingHistoryMember}
+          allMembers={members}
+          onSelectAnotherMember={(m) => setInspectingHistoryMember(m)}
+          onClose={() => setInspectingHistoryMember(null)}
+        />
 
-      {/* Full Detail Member Profile Modal (Bio, Tithes, Welfare, Pledges, Attendance) */}
-      {profileMember && (
-        <MemberProfileModal
-          member={profileMember}
-          onClose={() => setProfileMember(null)}
-          allowEdit={profileContext === 'members'}
-          allowDelete={profileContext === 'members'}
-          onEdit={(m) => {
-            setProfileMember(null);
-            setEditingMember(m);
-          }}
-          onDelete={async (id) => {
-            await handleDeleteMember(id);
-            setProfileMember(null);
+        {/* Full Detail Member Profile Modal (Bio, Tithes, Welfare, Pledges, Attendance) */}
+        {profileMember && (
+          <MemberProfileModal
+            member={profileMember}
+            onClose={() => setProfileMember(null)}
+            allowEdit={profileContext === 'members'}
+            allowDelete={profileContext === 'members'}
+            onEdit={(m) => {
+              setProfileMember(null);
+              setEditingMember(m);
+            }}
+            onDelete={async (id) => {
+              await handleDeleteMember(id);
+              setProfileMember(null);
+            }}
+          />
+        )}
+
+        {/* Global Add Member Modal */}
+        <MemberFormModal
+          isOpen={isAddMemberOpen}
+          mode="create"
+          departments={departments}
+          existingMembers={members}
+          onClose={() => setIsAddMemberOpen(false)}
+          onSubmit={async (data) => {
+            await handleAddMember(data);
+            setIsAddMemberOpen(false);
           }}
         />
-      )}
 
-      {/* Global Add Member Modal */}
-      <MemberFormModal
-        isOpen={isAddMemberOpen}
-        mode="create"
-        departments={departments}
-        existingMembers={members}
-        onClose={() => setIsAddMemberOpen(false)}
-        onSubmit={async (data) => {
-          await handleAddMember(data);
-          setIsAddMemberOpen(false);
-        }}
-      />
-
-      {/* Global Edit Member Modal */}
-      <MemberFormModal
-        isOpen={Boolean(editingMember)}
-        mode="edit"
-        initialMember={editingMember}
-        departments={departments}
-        existingMembers={members}
-        onClose={() => setEditingMember(null)}
-        onSubmit={async (data) => {
-          if (editingMember) {
-            await handleUpdateMember(editingMember.id, data);
-            setEditingMember(null);
-          }
-        }}
-      />
+        {/* Global Edit Member Modal */}
+        <MemberFormModal
+          isOpen={Boolean(editingMember)}
+          mode="edit"
+          initialMember={editingMember}
+          departments={departments}
+          existingMembers={members}
+          onClose={() => setEditingMember(null)}
+          onSubmit={async (data) => {
+            if (editingMember) {
+              await handleUpdateMember(editingMember.id, data);
+              setEditingMember(null);
+            }
+          }}
+        />
+      </Suspense>
     </div>
   );
 };

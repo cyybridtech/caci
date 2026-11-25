@@ -15,22 +15,55 @@ import { authRouter } from './routes/authRoutes.js';
 import { userRouter } from './routes/userRoutes.js';
 import { expenseRouter } from './routes/expenseRoutes.js';
 import { prisma } from './db.js';
+import { apiRateLimiter, authRateLimiter, messagingRateLimiter } from './middleware/rateLimit.js';
 
 dotenv.config();
 
 const app = express();
 
+// Respect reverse proxy headers (Railway, Vercel, Cloudflare) for accurate rate-limit IPs
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
+// Basic security headers
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+
 // Gzip compress all responses — reduces payload size ~70%
 app.use(compression());
 
-// Allow requests from any origin (Vercel frontend + local dev)
+// Tighten CORS via ALLOWED_ORIGINS env var (comma-separated), with safe dev/migration fallback
+const configuredOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+if (process.env.NODE_ENV === 'production' && configuredOrigins.length === 0) {
+  console.warn('[Security] ALLOWED_ORIGINS is not set; CORS currently allows all origins. Set ALLOWED_ORIGINS in production.');
+}
+
 app.use(cors({
-  origin: '*',
+  origin: (origin, callback) => {
+    // Allow non-browser / same-origin requests (no Origin header)
+    if (!origin) return callback(null, true);
+    if (configuredOrigins.length === 0) return callback(null, true);
+    if (configuredOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error(`Origin ${origin} not allowed by CORS policy`));
+  },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
+  maxAge: 86400,
 }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Apply general API rate limiter
+app.use('/api', apiRateLimiter);
 
 // Basic health check
 app.get('/api/health', (_req: Request, res: Response) => {
@@ -64,7 +97,8 @@ app.get('/api/health/db', async (_req: Request, res: Response) => {
   }
 });
 
-// Mount Routes
+// Mount Routes (with targeted rate limiters on sensitive endpoints)
+app.use('/api/auth/login', authRateLimiter);
 app.use('/api/auth', authRouter);
 app.use('/api/users', userRouter);
 app.use('/api/members', memberRouter);
@@ -72,7 +106,7 @@ app.use('/api/departments', departmentRouter);
 app.use('/api/sessions', sessionRouter);
 app.use('/api/attendance', attendanceRouter);
 app.use('/api/finances', financeRouter);
-app.use('/api/messages', messageRouter);
+app.use('/api/messages', messagingRateLimiter, messageRouter);
 app.use('/api/sync', syncRouter);
 app.use('/api/celebrations', celebrationRouter);
 app.use('/api/campaigns', campaignRouter);
