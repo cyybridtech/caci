@@ -65,7 +65,7 @@ sessionRouter.get('/active', async (req: Request, res: Response) => {
         data: {
           serviceDate: new Date(),
           serviceType: 'Sunday Divine Worship Service',
-          theme: 'Walking in Supernatural Victory',
+          theme: null,
           notes: 'Auto-created service session'
         },
         include: {
@@ -116,7 +116,7 @@ sessionRouter.get('/by-date', async (req: Request, res: Response) => {
         data: {
           serviceDate: new Date(date),
           serviceType: (serviceType as string) || 'Sunday Divine Service',
-          theme: 'Walking with God',
+          theme: null,
           notes: `Created for date ${date}`
         },
         include: {

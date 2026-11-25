@@ -195,6 +195,50 @@ function parseDatePayload(val: any): Date | null | undefined {
   return isNaN(parsed.getTime()) ? null : parsed;
 }
 
+const VALID_MEMBER_ROLES = [
+  'First-Timer',
+  'Member',
+  'Elder',
+  'Deacon',
+  'Deaconess',
+  'Usher',
+  'Choir',
+  'Pastor',
+  'Protocol',
+  'Media'
+] as const;
+
+function normalizeMemberRole(roleInput: unknown): { value?: string; error?: string } {
+  if (roleInput === undefined || roleInput === null || roleInput === '') {
+    return { value: undefined };
+  }
+  if (typeof roleInput !== 'string') {
+    return { error: 'Invalid role format.' };
+  }
+  const compact = roleInput.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  const roleMap: Record<string, string> = {
+    firsttimer: 'First-Timer',
+    firstvisit: 'First-Timer',
+    visitor: 'First-Timer',
+    member: 'Member',
+    elder: 'Elder',
+    deacon: 'Deacon',
+    deaconess: 'Deaconess',
+    usher: 'Usher',
+    choir: 'Choir',
+    pastor: 'Pastor',
+    protocol: 'Protocol',
+    media: 'Media'
+  };
+  const matched = roleMap[compact];
+  if (!matched) {
+    return {
+      error: `Invalid member role "${roleInput.trim()}". Allowed roles: ${VALID_MEMBER_ROLES.join(', ')}.`
+    };
+  }
+  return { value: matched };
+}
+
 // GET /api/members/:id - full member details including contributions and pledges
 memberRouter.get('/:id', async (req: Request, res: Response) => {
   try {
@@ -358,6 +402,15 @@ memberRouter.post('/', async (req: Request, res: Response) => {
       : 0;
     const memberCode = `CACI-${String((isNaN(lastNumber) ? 0 : lastNumber) + 1).padStart(3, '0')}`;
 
+    const normalizedRole = normalizeMemberRole(role);
+    if (normalizedRole.error) {
+      return res.status(400).json({ error: normalizedRole.error });
+    }
+    const finalRole = normalizedRole.value || 'Member';
+    const finalStage =
+      (assimilationStage as AssimilationStage) ||
+      (finalRole === 'First-Timer' ? AssimilationStage.FIRST_VISIT : AssimilationStage.REGULAR_MEMBER);
+
     const newMember = await prisma.member.create({
       data: {
         memberCode,
@@ -369,7 +422,7 @@ memberRouter.post('/', async (req: Request, res: Response) => {
         gender: (gender as Gender) || Gender.MALE,
         maritalStatus: (maritalStatus as MaritalStatus) || MaritalStatus.SINGLE,
         churchGroup: targetCell,
-        role: role || 'Member',
+        role: finalRole,
         status: status === 'INACTIVE' ? MemberStatus.INACTIVE : MemberStatus.ACTIVE,
         dateOfBirth: parseDatePayload(dateOfBirth) || null,
         weddingAnniversary: parseDatePayload(weddingAnniversary) || null,
@@ -380,7 +433,7 @@ memberRouter.post('/', async (req: Request, res: Response) => {
         emergencyContactPhone: emergencyContactPhone ? emergencyContactPhone.trim() : null,
         isWaterBaptized: Boolean(isWaterBaptized),
         isHolyGhostBaptized: Boolean(isHolyGhostBaptized),
-        assimilationStage: (assimilationStage as AssimilationStage) || AssimilationStage.REGULAR_MEMBER,
+        assimilationStage: finalStage,
         invitedBy: invitedBy ? invitedBy.trim() : null,
         notes: notes ? notes.trim() : null,
         departments: departmentIds && Array.isArray(departmentIds) ? {
@@ -517,6 +570,11 @@ memberRouter.put('/:id', async (req: Request, res: Response) => {
       targetCell = churchGroup as ChurchGroup;
     }
 
+    const normalizedRole = normalizeMemberRole(role);
+    if (normalizedRole.error) {
+      return res.status(400).json({ error: normalizedRole.error });
+    }
+
     const updated = await prisma.member.update({
       where: { id },
       data: {
@@ -528,7 +586,7 @@ memberRouter.put('/:id', async (req: Request, res: Response) => {
         gender: gender || undefined,
         maritalStatus: maritalStatus || undefined,
         churchGroup: targetCell,
-        role: role || undefined,
+        role: normalizedRole.value,
         status: status ? (status === 'INACTIVE' ? MemberStatus.INACTIVE : MemberStatus.ACTIVE) : undefined,
         dateOfBirth: parseDatePayload(dateOfBirth),
         weddingAnniversary: parseDatePayload(weddingAnniversary),

@@ -26,7 +26,15 @@ export const AssimilationPipeline: React.FC<AssimilationPipelineProps> = ({
   const { user } = useAuth();
   const isCellLeader = user?.role === 'CELL_LEADER';
   const assignedCell = isCellLeader ? user?.cell : null;
-  const visitors = members.filter((m) => m.role === 'First-Timer' || m.assimilationStage !== 'REGULAR_MEMBER');
+  const visitors = members.filter((m) => {
+    const compactRole = (m.role || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    return (
+      compactRole === 'firsttimer' ||
+      compactRole === 'visitor' ||
+      compactRole === 'firstvisit' ||
+      m.assimilationStage !== 'REGULAR_MEMBER'
+    );
+  });
 
   const stages: { key: AssimilationStage; title: string; desc: string; color: string }[] = [
     {

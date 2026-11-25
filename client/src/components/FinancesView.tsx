@@ -261,6 +261,10 @@ export const FinancesView: React.FC<FinancesViewProps> = ({
   }, [selectedAuditRecord, auditLedgerCategoryFilter, auditLedgerSearchTerm]);
 
   useEffect(() => {
+    api.getExpenses().then(setExpenses).catch(console.error);
+  }, []);
+
+  useEffect(() => {
     if (mainTab === 'expenses') {
       setIsLoadingExpenses(true);
       api.getExpenses().then(setExpenses).catch(console.error).finally(() => setIsLoadingExpenses(false));
