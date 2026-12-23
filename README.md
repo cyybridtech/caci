@@ -2,7 +2,8 @@
 
 An enterprise-grade, full-stack Church Management & Attendance Platform purpose-built for **Christ Apostolic Church International (CACI)**. Designed for church media personnel, pastors, and church administrators to streamline attendance check-ins, member profiling, financial contributions, visitor assimilation, SMS broadcasting, and executive attendance analytics.
 
----
+--
+
 
 ## 🌟 Key Features
 
