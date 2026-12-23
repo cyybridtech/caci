@@ -177,6 +177,38 @@ export const api = {
     return res.json();
   },
 
+  async bulkCreateMembers(payload: {
+    members: Array<{
+      firstName: string;
+      lastName: string;
+      phone: string;
+      email?: string;
+      churchGroup?: ChurchGroup;
+      role?: string;
+      gender?: string;
+    }>;
+    defaultCell: ChurchGroup;
+    defaultRole: string;
+  }): Promise<{
+    createdCount: number;
+    rejectedCount: number;
+    duplicateCount: number;
+    created: Member[];
+    rejected: Array<{ raw: string; reason: string }>;
+    duplicates: Array<{ phone: string; name: string; reason: string }>;
+  }> {
+    const res = await fetch(`${BASE_URL}/members/bulk`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Failed to import members' }));
+      throw new Error(err.message || err.error || 'Failed to import members');
+    }
+    return res.json();
+  },
+
   async updateMember(id: string, data: any): Promise<Member> {
     const res = await fetch(`${BASE_URL}/members/${id}`, {
       method: 'PUT',
