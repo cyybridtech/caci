@@ -195,7 +195,11 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
         customMessage: customMessage.trim() || undefined
       });
 
-      setFeedback(`Dispatched to ${res.sentCount} member(s) successfully.`);
+      if (res.gateway && !res.gateway.success) {
+        setFeedback(`Failed to send: ${res.gateway.error || res.gateway.status || 'Vynfy Gateway rejected the request'}`);
+      } else {
+        setFeedback(`Dispatched to ${res.sentCount} member(s) successfully.`);
+      }
       if (res.gateway) {
         setGatewayResult(res.gateway);
       }
@@ -228,7 +232,11 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
         senderId: senderId.trim() || undefined
       });
       setTestResult(res);
-      setFeedback('Test SMS dispatched via Vynfy Gateway');
+      if (res.gateway && !res.gateway.success) {
+        setFeedback(`Test SMS failed: ${res.gateway.error || res.gateway.status}`);
+      } else {
+        setFeedback('Test SMS dispatched via Vynfy Gateway');
+      }
       await refreshLogs();
     } catch (err: any) {
       setTestResult({ success: false, gateway: { success: false, status: 'FAILED', error: err.message } });
@@ -1214,7 +1222,9 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
 
                   <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-200/50">
                     <span>{new Date(log.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })}</span>
-                    <span className="text-emerald-600 font-bold">{log.status}</span>
+                    <span className={`font-bold ${log.status === 'FAILED' ? 'text-rose-600' : 'text-emerald-600'}`}>
+                      {log.status}
+                    </span>
                   </div>
                 </div>
               ))}

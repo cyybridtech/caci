@@ -3,6 +3,7 @@ import { prisma } from '../db.js';
 import { MessageChannel, MessageStatus, ChurchGroup, UserRole } from '@prisma/client';
 import { sendVynfySMS } from '../services/vynfyService.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { messagingRateLimiter } from '../middleware/rateLimit.js';
 
 export const messageRouter = Router();
 
@@ -61,9 +62,9 @@ messageRouter.get('/', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM), async (
 });
 
 // POST /api/messages/send - send single message (Admin & Media Team)
-messageRouter.post('/send', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM), async (req: Request, res: Response) => {
+messageRouter.post('/send', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM), messagingRateLimiter, async (req: Request, res: Response) => {
   try {
-    const { channel, recipientPhone, recipientName, messageContent, category } = req.body;
+    const { channel, recipientPhone, recipientName, messageContent, category, senderId } = req.body;
 
     if (!recipientPhone || !messageContent) {
       return res.status(400).json({ error: 'Phone number and message content are required' });
@@ -79,9 +80,14 @@ messageRouter.post('/send', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM), as
     if (channel === 'SMS') {
       smsResult = await sendVynfySMS({
         recipients: [recipientPhone],
-        message: personalizedContent
+        message: personalizedContent,
+        senderId: senderId || undefined
       });
     }
+
+    const logStatus = channel === 'SMS'
+      ? (smsResult?.success ? MessageStatus.SENT : MessageStatus.FAILED)
+      : MessageStatus.SENT;
 
     const log = await prisma.messageLog.create({
       data: {
@@ -90,7 +96,7 @@ messageRouter.post('/send', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM), as
         recipientName: recipientName || null,
         messageContent: personalizedContent,
         category: category || 'DIRECT_MESSAGE',
-        status: MessageStatus.SENT
+        status: logStatus
       }
     });
 
@@ -99,8 +105,10 @@ messageRouter.post('/send', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM), as
     const encodedText = encodeURIComponent(personalizedContent);
     const whatsappUrl = `https://wa.me/${cleanPhone}?text=${encodedText}`;
 
+    const isSuccess = channel === 'SMS' ? Boolean(smsResult?.success) : true;
+
     res.status(201).json({
-      success: true,
+      success: isSuccess,
       log,
       whatsappUrl,
       gateway: smsResult
@@ -112,7 +120,7 @@ messageRouter.post('/send', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM), as
 });
 
 // POST /api/messages/broadcast - automated batch broadcaster with Vynfy Gateway
-messageRouter.post('/broadcast', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM), async (req: Request, res: Response) => {
+messageRouter.post('/broadcast', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM), messagingRateLimiter, async (req: Request, res: Response) => {
   try {
     const {
       targetType, // 'SPECIFIC_MEMBERS' | 'ALL_MEMBERS' | 'ATTENDEES_TODAY' | 'ABSENTEES_TODAY' | 'JOY' | 'FAITH' | 'HOPE' | 'LOVE' | 'DEPARTMENT'
@@ -206,7 +214,14 @@ messageRouter.post('/broadcast', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM
       }
     }
 
-    const logs = [];
+    const logEntries: {
+      channel: MessageChannel;
+      recipientPhone: string;
+      recipientName: string;
+      messageContent: string;
+      category: string;
+      status: MessageStatus;
+    }[] = [];
     const whatsappLinks: { name: string; phone: string; url: string }[] = [];
     const smsQueue: { phone: string; message: string; name: string }[] = [];
 
@@ -219,62 +234,88 @@ messageRouter.post('/broadcast', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM
         churchGroup: recipient.churchGroup
       });
 
-      const log = await prisma.messageLog.create({
-        data: {
-          channel: channel === 'WHATSAPP' ? MessageChannel.WHATSAPP : MessageChannel.SMS,
-          recipientPhone: recipient.phone,
-          recipientName: `${recipient.firstName} ${recipient.lastName}`,
-          messageContent: personalized,
-          category: targetType,
-          status: MessageStatus.SENT
-        }
+      const fullName = `${recipient.firstName} ${recipient.lastName}`;
+      logEntries.push({
+        channel: channel === 'WHATSAPP' ? MessageChannel.WHATSAPP : MessageChannel.SMS,
+        recipientPhone: recipient.phone,
+        recipientName: fullName,
+        messageContent: personalized,
+        category: targetType,
+        status: MessageStatus.SENT
       });
-      logs.push(log);
 
       if (channel === 'SMS') {
         smsQueue.push({
           phone: recipient.phone,
           message: personalized,
-          name: `${recipient.firstName} ${recipient.lastName}`
+          name: fullName
         });
       } else {
         const cleanPhone = recipient.phone.replace(/[^0-9]/g, '');
         whatsappLinks.push({
-          name: `${recipient.firstName} ${recipient.lastName}`,
+          name: fullName,
           phone: recipient.phone,
           url: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(personalized)}`
         });
       }
     }
 
-    // Dispatch via Vynfy SMS Gateway
+    // Dispatch via Vynfy SMS Gateway BEFORE writing logs so statuses are accurate and serverless doesn't time out
     let gatewayResult: any = null;
     if (channel === 'SMS' && smsQueue.length > 0) {
       const hasPersonalization = /\{firstName\}|\[firstName\]|\{name\}|\[name\]|\{Name\}|\[Name\]|\{lastName\}|\[lastName\]|\{fullName\}|\[fullName\]|\{group\}|\[group\]|\{cell\}|\[cell\]/i.test(defaultMsg);
 
       if (hasPersonalization && smsQueue.length <= 150) {
-        // Individualized personalized SMS dispatch so each recipient gets their exact name
+        // Run personalized SMS in bounded concurrent batches (5 at a time) to avoid Vercel serverless timeouts
         let successCount = 0;
         let lastGatewayRes: any = null;
-        for (const item of smsQueue) {
-          try {
-            const res = await sendVynfySMS({
-              recipients: [item.phone],
-              message: item.message,
-              senderId: senderId || undefined
-            });
+        const perPhoneStatus = new Map<string, boolean>();
+        const CONCURRENCY = 5;
+
+        for (let i = 0; i < smsQueue.length; i += CONCURRENCY) {
+          const chunk = smsQueue.slice(i, i + CONCURRENCY);
+          const results = await Promise.all(
+            chunk.map(async (item) => {
+              try {
+                const res = await sendVynfySMS({
+                  recipients: [item.phone],
+                  message: item.message,
+                  senderId: senderId || undefined
+                });
+                return { phone: item.phone, res };
+              } catch (e: any) {
+                console.error(`Failed to send personalized SMS to ${item.phone}:`, e);
+                return {
+                  phone: item.phone,
+                  res: { success: false, status: 'GATEWAY_ERROR', recipientCount: 1, error: e.message }
+                };
+              }
+            })
+          );
+
+          for (const { phone, res } of results) {
+            perPhoneStatus.set(phone, Boolean(res.success));
             if (res.success) successCount++;
             lastGatewayRes = res;
-          } catch (e) {
-            console.error(`Failed to send personalized SMS to ${item.phone}:`, e);
+          }
+
+          // Fail fast if Sender ID is rejected — no point retrying every remaining member
+          if (i === 0 && successCount === 0 && lastGatewayRes?.status === 'SENDER_ID_APPROVAL_REQUIRED') {
+            break;
           }
         }
+
+        for (const entry of logEntries) {
+          entry.status = perPhoneStatus.get(entry.recipientPhone) ? MessageStatus.SENT : MessageStatus.FAILED;
+        }
+
         gatewayResult = {
           success: successCount > 0,
-          status: successCount > 0 ? 'DELIVERED' : 'FAILED',
+          status: successCount > 0 ? 'DELIVERED' : (lastGatewayRes?.status || 'FAILED'),
           recipientCount: smsQueue.length,
           personalized: true,
           successCount,
+          error: successCount === 0 ? lastGatewayRes?.error : undefined,
           lastResponse: lastGatewayRes
         };
       } else {
@@ -291,17 +332,37 @@ messageRouter.post('/broadcast', requireRole(UserRole.ADMIN, UserRole.MEDIA_TEAM
           message: fallbackMsg,
           senderId: senderId || undefined
         });
+
+        const batchStatus = gatewayResult?.success ? MessageStatus.SENT : MessageStatus.FAILED;
+        for (const entry of logEntries) {
+          entry.status = batchStatus;
+        }
       }
     }
 
+    // Batch insert logs in a single query (~0.3s instead of ~16s for 44 sequential inserts!)
+    if (logEntries.length > 0) {
+      await prisma.messageLog.createMany({
+        data: logEntries
+      });
+    }
+
+    const deliveredCount = logEntries.filter((e) => e.status === MessageStatus.SENT).length;
+    const failedCount = logEntries.length - deliveredCount;
+    const overallSuccess = channel === 'SMS' ? Boolean(gatewayResult?.success) : true;
+
     res.json({
-      success: true,
-      sentCount: logs.length,
+      success: overallSuccess,
+      sentCount: deliveredCount,
+      failedCount,
       targetType,
       channel: channel || 'SMS',
       gateway: gatewayResult,
       whatsappLinks: channel === 'WHATSAPP' ? whatsappLinks : undefined,
-      message: `Successfully dispatched via ${channel === 'SMS' ? 'Vynfy SMS Gateway' : 'WhatsApp'} to ${logs.length} member(s)`
+      message:
+        channel === 'SMS' && !overallSuccess
+          ? `Vynfy rejected dispatch: ${gatewayResult?.error || gatewayResult?.status || 'Gateway error'}`
+          : `Successfully dispatched via ${channel === 'SMS' ? 'Vynfy SMS Gateway' : 'WhatsApp'} to ${deliveredCount} member(s)`
     });
   } catch (error: any) {
     console.error('Error in broadcast message dispatch:', error);

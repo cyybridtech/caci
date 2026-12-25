@@ -18,32 +18,29 @@ const VYNFY_API_KEY = process.env.VYNFY_API_KEY || 'a5a9ec5fb9c6612a0df7f953b53f
 const DEFAULT_SENDER_ID = process.env.VYNFY_SENDER_ID || 'CACI ';
 
 /**
- * Check if a phone number is a valid Ghana phone number
- */
-export function isValidGhanaPhoneNumber(phone: string): boolean {
-  if (!phone) return false;
-  const clean = phone.replace(/[^0-9]/g, '');
-  if (clean.startsWith('0') && clean.length === 10) {
-    return /^0(2[034678]|5[0345679]|3[0-9])[0-9]{7}$/.test(clean);
-  }
-  if (clean.startsWith('233') && clean.length === 12) {
-    return /^233(2[034678]|5[0345679]|3[0-9])[0-9]{7}$/.test(clean);
-  }
-  return false;
-}
-
-/**
  * Normalize phone numbers to international Ghana format (e.g. 233241234567)
  */
 export function formatGhanaPhoneNumber(phone: string): string {
   if (!phone) return '';
   let clean = phone.replace(/[^0-9]/g, '');
+  if (clean.startsWith('00233')) {
+    clean = '233' + clean.substring(5);
+  }
   if (clean.startsWith('2330') && clean.length === 13) {
     clean = '233' + clean.substring(4);
   } else if (clean.startsWith('0') && clean.length === 10) {
     clean = '233' + clean.substring(1);
   }
   return clean;
+}
+
+/**
+ * Check if a phone number is a valid Ghana phone number (including 025, 02x, 05x, 03x)
+ */
+export function isValidGhanaPhoneNumber(phone: string): boolean {
+  if (!phone) return false;
+  const normalized = formatGhanaPhoneNumber(phone);
+  return /^233(2[0-9]|5[0-9]|3[0-9])[0-9]{7}$/.test(normalized);
 }
 
 /**

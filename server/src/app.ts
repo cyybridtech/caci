@@ -15,7 +15,7 @@ import { authRouter } from './routes/authRoutes.js';
 import { userRouter } from './routes/userRoutes.js';
 import { expenseRouter } from './routes/expenseRoutes.js';
 import { prisma } from './db.js';
-import { apiRateLimiter, authRateLimiter, messagingRateLimiter } from './middleware/rateLimit.js';
+import { apiRateLimiter, authRateLimiter } from './middleware/rateLimit.js';
 
 dotenv.config();
 
@@ -106,7 +106,7 @@ app.use('/api/departments', departmentRouter);
 app.use('/api/sessions', sessionRouter);
 app.use('/api/attendance', attendanceRouter);
 app.use('/api/finances', financeRouter);
-app.use('/api/messages', messagingRateLimiter, messageRouter);
+app.use('/api/messages', messageRouter);
 app.use('/api/sync', syncRouter);
 app.use('/api/celebrations', celebrationRouter);
 app.use('/api/campaigns', campaignRouter);
