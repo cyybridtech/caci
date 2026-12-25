@@ -4,7 +4,6 @@ import {
   Search,
   UserPlus,
   Download,
-  Upload,
   Phone,
   CheckCircle,
   Edit2,
@@ -14,7 +13,6 @@ import { Member, ChurchGroup, Department } from '../types/index.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { MemberFormModal } from './MemberFormModal.tsx';
 import { MemberProfileModal } from './MemberProfileModal.tsx';
-import { BulkImportModal } from './BulkImportModal.tsx';
 
 interface MembersDirectoryProps {
   members: Member[];
@@ -22,7 +20,6 @@ interface MembersDirectoryProps {
   onAddMember: (memberData: any) => Promise<void>;
   onUpdateMember: (id: string, memberData: any) => Promise<void>;
   onDeleteMember: (id: string) => Promise<void>;
-  onMembersImported?: (createdMembers: Member[]) => void;
   onInspectMemberHistory?: (member: Member) => void;
   onInspectMemberProfile?: (member: Member) => void;
 }
@@ -33,7 +30,6 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
   onAddMember,
   onUpdateMember,
   onDeleteMember,
-  onMembersImported,
   onInspectMemberProfile
 }) => {
   const { user } = useAuth();
@@ -66,9 +62,6 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
 
   // Fallback profile modal if onInspectMemberProfile not supplied
   const [fallbackProfileMember, setFallbackProfileMember] = useState<Member | null>(null);
-
-  // Bulk Import Modal state
-  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
 
   const openAddModal = () => {
     setFormModalState({
@@ -181,15 +174,7 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => setIsBulkImportOpen(true)}
-            className="flex items-center space-x-1.5 px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition cursor-pointer"
-          >
-            <Upload className="w-4 h-4 text-emerald-600" />
-            <span>Import Contacts</span>
-          </button>
-
+        <div className="flex items-center space-x-3">
           <button
             onClick={handleExportCSV}
             className="flex items-center space-x-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition cursor-pointer"
@@ -436,16 +421,6 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
         existingMembers={members}
         onClose={() => setFormModalState({ isOpen: false, mode: 'create', member: null })}
         onSubmit={handleFormSubmit}
-      />
-
-      {/* Bulk Import Modal (WhatsApp / CSV Smart Paste) */}
-      <BulkImportModal
-        isOpen={isBulkImportOpen}
-        existingMembers={members}
-        onClose={() => setIsBulkImportOpen(false)}
-        onImportComplete={(created) => {
-          onMembersImported?.(created);
-        }}
       />
 
       {/* Fallback Profile Modal */}

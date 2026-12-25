@@ -753,16 +753,6 @@ export const App: React.FC = () => {
                 onAddMember={handleAddMember}
                 onUpdateMember={handleUpdateMember}
                 onDeleteMember={handleDeleteMember}
-                onMembersImported={(created) => {
-                  setMembers((prev) => {
-                    const existingIds = new Set(prev.map((m) => m.id));
-                    const merged = [...prev, ...created.filter((m) => !existingIds.has(m.id))];
-                    return merged.sort((a, b) =>
-                      `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`)
-                    );
-                  });
-                  showToast(`Imported ${created.length} new member${created.length === 1 ? '' : 's'}!`);
-                }}
                 onInspectMemberProfile={(m) => {
                   setProfileContext('members');
                   setProfileMember(m);
