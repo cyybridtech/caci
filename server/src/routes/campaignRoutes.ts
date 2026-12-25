@@ -486,7 +486,7 @@ campaignRouter.post('/:id/remind-sms', async (req: Request, res: Response) => {
       const gatewayRes = await sendVynfySMS({
         recipients: [phone],
         message: personalized,
-        senderId: senderId || 'CACI '
+        senderId: senderId || undefined
       });
 
       // Log in MessageLog

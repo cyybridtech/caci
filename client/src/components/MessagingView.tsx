@@ -59,7 +59,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
   const [targetType, setTargetType] = useState<string>(initialTarget);
   const [selectedDeptId, setSelectedDeptId] = useState<string>(initialDeptId || departments[0]?.id || '');
   const [channel, setChannel] = useState<'SMS' | 'WHATSAPP'>('SMS');
-  const [senderId, setSenderId] = useState<string>('CACI');
+  const [senderId, setSenderId] = useState<string>('CACI-FWC AS');
   const [customMessage, setCustomMessage] = useState<string>('');
   const [isSending, setIsSending] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -757,7 +757,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
                         type="text"
                         value={senderId}
                         onChange={(e) => setSenderId(e.target.value.toUpperCase().substring(0, 11))}
-                        placeholder="e.g. CACI"
+                        placeholder="e.g. CACI-FWC AS"
                         maxLength={11}
                         className="w-full px-3 py-1.5 bg-white border border-blue-300 rounded-xl font-bold font-mono text-xs text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase text-center tracking-wider"
                       />
@@ -1004,7 +1004,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
                   <div className="text-[11px] text-amber-900 space-y-1 bg-amber-100/70 p-2.5 rounded-xl border border-amber-300">
                     <p className="font-bold">Ghana Telecom / Vynfy Sender ID Notice:</p>
                     <p>
-                      Vynfy requires your chosen Sender ID (e.g. <strong>"{senderId}"</strong>) to be submitted and approved in your Vynfy portal dashboard under <strong>Sender IDs</strong> before live carrier delivery is permitted. Once approved in Vynfy, messages to your congregants will immediately deliver!
+                      Vynfy requires your chosen Sender ID (e.g. <strong>"{senderId}"</strong>) to match an approved Sender ID in your Vynfy portal dashboard under <strong>Sender IDs</strong> before live carrier delivery is permitted.
                     </p>
                   </div>
                 )}

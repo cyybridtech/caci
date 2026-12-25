@@ -160,7 +160,7 @@ export async function dispatchCelebrationBlessings(options: {
     const gatewayRes = await sendVynfySMS({
       recipients: [c.phone],
       message: personalized,
-      senderId: options.senderId || 'CACI '
+      senderId: options.senderId || undefined
     });
 
     // Record Celebration Log

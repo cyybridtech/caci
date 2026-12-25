@@ -15,7 +15,7 @@ export interface VynfySendResult {
 
 // User-provided Vynfy API key
 const VYNFY_API_KEY = process.env.VYNFY_API_KEY || 'a5a9ec5fb9c6612a0df7f953b53f4507';
-const DEFAULT_SENDER_ID = process.env.VYNFY_SENDER_ID || 'CACI ';
+const DEFAULT_SENDER_ID = process.env.VYNFY_SENDER_ID || 'CACI-FWC AS';
 
 /**
  * Normalize phone numbers to international Ghana format (e.g. 233241234567)
@@ -65,11 +65,11 @@ export async function sendVynfySMS(options: VynfySendOptions): Promise<VynfySend
   const baseSender = (options.senderId || DEFAULT_SENDER_ID).trim();
   const message = options.message;
 
-  // Try exact sender variations (e.g., "CACI ", "CACI") to match the exact registration in the portal
+  // Try exact trimmed sender first (matches approved Vynfy Sender ID like "CACI-FWC AS")
   const candidateSenders = [
-    `${baseSender} `, // Vynfy registration has trailing space "CACI "
     baseSender,
     baseSender.toUpperCase(),
+    `${baseSender} `,
     `${baseSender.toUpperCase()} `
   ];
 
