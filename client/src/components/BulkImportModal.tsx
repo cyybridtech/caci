@@ -47,7 +47,10 @@ const stripInvisible = (str: string): string =>
     .replace(/\u00A0/g, ' ')
     .trim();
 
-const GHANA_PHONE_REGEX = /^0(2[0-9]|5[0-9])\d{7}$/;
+const GHANA_PHONE_REGEX = /^0(2[0-9]|5[0-9]|3[0-9])\d{7}$/;
+
+// Match individual complete Ghana phone tokens even when separated only by spaces
+const STANDALONE_GHANA_PHONE_GLOBAL = /(?:\+?\s*233[\s\-()]*0?|00233[\s\-()]*0?|(?<!\d)0)[\s\-()]*(?:[235]\d)(?:[\s\-()]*\d){7}(?!\d)/g;
 
 const normalizeGhanaPhone = (raw: string): { phone: string | null; reason?: string } => {
   const cleanedInput = stripInvisible(raw);
@@ -85,7 +88,7 @@ const normalizeGhanaPhone = (raw: string): { phone: string | null; reason?: stri
   if (!GHANA_PHONE_REGEX.test(digits)) {
     return {
       phone: null,
-      reason: 'Invalid Ghana network prefix (must start with 02 or 05)'
+      reason: 'Invalid Ghana network prefix (must start with 02, 05, or 03)'
     };
   }
 
@@ -144,7 +147,7 @@ const splitFullName = (rawName: string): { firstName: string; lastName: string }
 };
 
 // Split input into individual entries.
-// Handles WhatsApp header comma lists (`+233 24..., ~Kwame, @john`) AND line-by-line lists/CSVs.
+// Handles WhatsApp header comma lists, semicolons/pipes/slashes, space-separated phone lists, AND line-by-line lists/CSVs.
 const tokenizeRawInput = (rawText: string): string[] => {
   const lines = rawText.split(/\r?\n/);
   const entries: string[] = [];
@@ -153,7 +156,20 @@ const tokenizeRawInput = (rawText: string): string[] => {
     const line = stripInvisible(rawLine);
     if (!line || isWhatsAppNoiseLine(line) || isHeaderRow(line)) continue;
 
-    // Count comma-separated parts to detect WhatsApp Web header strip
+    // 1. Handle semicolon, pipe, or slash separated entries (e.g. "0241234567; 0541234567" or "Kwame 024... / Ama 054...")
+    if (/[;|/]/.test(line)) {
+      const parts = line.split(/[;|/]+/).map(stripInvisible).filter(Boolean);
+      if (parts.length >= 2 && parts.some((p) => PHONE_CANDIDATE_REGEX.test(p))) {
+        for (const part of parts) {
+          if (part && !isWhatsAppNoiseLine(part)) {
+            entries.push(part);
+          }
+        }
+        continue;
+      }
+    }
+
+    // 2. Count comma-separated parts to detect WhatsApp Web header strip or multi-phone CSV line
     // e.g. "+233 24 123 4567, +233 54 987 6543, ~Ama Mensah, @john, You"
     const commaParts = line.split(',').map(stripInvisible).filter(Boolean);
     if (commaParts.length >= 2) {
@@ -161,13 +177,26 @@ const tokenizeRawInput = (rawText: string): string[] => {
         commaParts.filter((p) => PHONE_CANDIDATE_REGEX.test(p)).length >= 2;
       const looksLikeWhatsAppStrip =
         commaParts.some((p) => p.startsWith('~') || p.startsWith('@')) ||
-        commaParts.length >= 3 && hasMultiplePhones;
+        (commaParts.length >= 3 && hasMultiplePhones);
 
       if (looksLikeWhatsAppStrip || hasMultiplePhones) {
         for (const part of commaParts) {
           if (part && !isWhatsAppNoiseLine(part)) {
             entries.push(part);
           }
+        }
+        continue;
+      }
+    }
+
+    // 3. Handle multiple Ghana phone numbers typed on a single line separated only by spaces
+    // e.g. "0241234567 0541234567 0551234567"
+    const phoneMatches = line.match(STANDALONE_GHANA_PHONE_GLOBAL);
+    if (phoneMatches && phoneMatches.length >= 2) {
+      const leftover = line.replace(STANDALONE_GHANA_PHONE_GLOBAL, '').replace(/[\s,;&|/-]+/g, '').trim();
+      if (!leftover) {
+        for (const match of phoneMatches) {
+          entries.push(stripInvisible(match));
         }
         continue;
       }
@@ -565,7 +594,7 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
                   setImportSummary(null);
                   setError(null);
                 }}
-                placeholder={`Examples accepted:\n+233 24 123 4567, +233 54 987 6543, ~Kwame, @john_doe\nKwame Mensah - 0241234567\nAma Serwaa, 055 220 0149\n0249806797\n\nAuto-rejected:\n@username (no phone number)\n~Display Name (no phone number)\n053746221 (9 digits — invalid)`}
+                placeholder={`Examples accepted:\n+233 24 123 4567, +233 54 987 6543, ~Kwame, @john_doe\n0241234567 0541234567 (space-separated)\nKwame Mensah - 0241234567\nAma Serwaa, 055 220 0149\n0249806797\n\nAuto-rejected:\n@username (no phone number)\n~Display Name (no phone number)\n053746221 (9 digits — invalid)`}
                 rows={6}
                 className="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-mono text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
               />

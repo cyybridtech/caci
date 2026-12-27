@@ -340,10 +340,10 @@ function normalizeGhanaPhoneStrict(raw: unknown): { phone: string | null; reason
     };
   }
 
-  if (!/^0(2[0-9]|5[0-9])\d{7}$/.test(cleaned)) {
+  if (!/^0(2[0-9]|5[0-9]|3[0-9])\d{7}$/.test(cleaned)) {
     return {
       phone: null,
-      reason: 'Invalid Ghana network prefix (must start with 02 or 05)'
+      reason: 'Invalid Ghana network prefix (must start with 02, 05, or 03)'
     };
   }
 
