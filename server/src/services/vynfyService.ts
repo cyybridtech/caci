@@ -65,21 +65,14 @@ export async function sendVynfySMS(options: VynfySendOptions): Promise<VynfySend
   const baseSender = (options.senderId || DEFAULT_SENDER_ID).trim();
   const message = options.message;
 
-  // Try exact trimmed sender first (matches approved Vynfy Sender ID like "CACI-FWC AS")
-  const candidateSenders = [
-    baseSender,
-    baseSender.toUpperCase(),
-    `${baseSender} `,
-    `${baseSender.toUpperCase()} `
-  ];
-
-  // Remove duplicates while preserving order
-  const uniqueSenders = Array.from(new Set(candidateSenders));
+  // Use the exact trimmed sender first; only try uppercase if Vynfy explicitly rejects the Sender ID
+  const candidateSenders = Array.from(new Set([baseSender, baseSender.toUpperCase()]));
 
   let lastResponseData: any = null;
-  let lastStatus = 403;
+  let lastStatus = 500;
+  let senderIdMissing = false;
 
-  for (const senderAttempt of uniqueSenders) {
+  for (const senderAttempt of candidateSenders) {
     try {
       const payload = {
         sender: senderAttempt,
@@ -115,23 +108,34 @@ export async function sendVynfySMS(options: VynfySendOptions): Promise<VynfySend
           recipientCount: formattedRecipients.length,
           rawResponse: responseData
         };
-      } else {
-        lastStatus = response.status;
-        lastResponseData = responseData;
-        console.warn(`[Vynfy SMS Gateway] Attempt with "${senderAttempt}" returned ${response.status}:`, responseData);
       }
+
+      lastStatus = response.status;
+      lastResponseData = responseData;
+      const errMsg = String(responseData?.message || responseData?.error || '');
+      const isSenderIdError = response.status === 403 && /sender\s*id/i.test(errMsg);
+      console.warn(`[Vynfy SMS Gateway] Attempt with "${senderAttempt}" returned ${response.status}:`, responseData);
+
+      // Stop immediately on any real error (e.g. insufficient credits, invalid message, rate limit, auth error)
+      if (!isSenderIdError) {
+        senderIdMissing = false;
+        break;
+      }
+
+      senderIdMissing = true;
     } catch (err: any) {
       console.error(`[Vynfy SMS] Exception with "${senderAttempt}":`, err.message);
       lastResponseData = { message: err.message };
+      senderIdMissing = false;
+      break;
     }
   }
 
-  // If all variations fail
   return {
     success: false,
-    status: lastStatus === 403 ? 'SENDER_ID_APPROVAL_REQUIRED' : 'GATEWAY_ERROR',
+    status: senderIdMissing ? 'SENDER_ID_APPROVAL_REQUIRED' : 'GATEWAY_ERROR',
     recipientCount: formattedRecipients.length,
-    error: lastResponseData?.message || `Vynfy Gateway Error (${lastStatus})`,
+    error: lastResponseData?.message || lastResponseData?.error || `Vynfy Gateway Error (${lastStatus})`,
     rawResponse: lastResponseData
   };
 }
